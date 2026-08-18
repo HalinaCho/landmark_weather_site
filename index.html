@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>랜드마크 날씨</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  :root {
+    --g1: #8CA3B8; --g2: #C5D2DC;
+    --fg: #10202e;
+    --panel: rgba(255,255,255,.42);
+    --edge: rgba(255,255,255,.55);
+  }
+  body[data-theme="clear-day"] { --g1:#4A9EDB; --g2:#A8D8F0; --fg:#0d2333; }
+  body[data-theme="clear-night"]{ --g1:#0B1F3A; --g2:#1E3A5F; --fg:#eaf2fb; }
+  body[data-theme="cloud-day"] { --g1:#8CA3B8; --g2:#C5D2DC; --fg:#10202e; }
+  body[data-theme="cloud-night"]{ --g1:#1A2332; --g2:#2E3B4E; --fg:#e6edf5; }
+  body[data-theme="rain-day"]  { --g1:#4A5A6B; --g2:#7A8A9B; --fg:#f2f6fa; }
+  body[data-theme="rain-night"] { --g1:#0D1219; --g2:#1C2733; --fg:#e6edf5; }
+  body[data-theme="snow-day"]  { --g1:#B8C6D4; --g2:#E8EEF4; --fg:#12212e; }
+  body[data-theme="snow-night"] { --g1:#1E2A38; --g2:#3A4A5C; --fg:#eaf2fb; }
+
+  body[data-theme$="-night"] { --panel: rgba(255,255,255,.10); --edge: rgba(255,255,255,.16); }
+  body[data-theme="rain-day"] { --panel: rgba(255,255,255,.16); --edge: rgba(255,255,255,.26); }
+
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    background: linear-gradient(160deg, var(--g1) 0%, var(--g2) 100%);
+    background-attachment: fixed;
+    transition: background 0.8s;
+    color: var(--fg);
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI",
+                 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 24px 18px 40px; }
+
+  /* ── 헤더 ── */
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
+  h1 {
+    font-size: 17px; font-weight: 700; letter-spacing: -.02em;
+    margin: 0 auto 0 0; opacity: .9; white-space: nowrap;
+  }
+  .control {
+    font: inherit; font-size: 14px; color: var(--fg);
+    background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 999px; padding: 9px 14px; outline: none;
+    transition: background .2s, border-color .2s;
+  }
+  .control:focus-visible { border-color: var(--fg); }
+  #q { width: 170px; }
+  #q::placeholder { color: var(--fg); opacity: .5; }
+  select.control { cursor: pointer; padding-right: 10px; }
+  select.control option { color: #10202e; background: #fff; }
+
+  /* ── 선택 정보 한 줄 ── */
+  #info {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px;
+    font-size: 20px; font-weight: 600; letter-spacing: -.02em;
+    margin-bottom: 12px; min-height: 28px;
+  }
+  #info .sub { font-size: 14px; font-weight: 500; opacity: .65; }
+
+  /* ── 지도 ── */
+  #map {
+    position: relative; width: 100%; aspect-ratio: 2 / 1;
+    background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 16px; overflow: hidden;
+    transition: background .5s;
+  }
+  #map > svg { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--fg); }
+  #map > svg polygon { fill: currentColor; opacity: .17; }
+  #flagdefs { position: absolute; }
+
+  .pin {
+    position: absolute; transform: translate(-50%, -50%);
+    display: flex; align-items: center; gap: 5px;
+    font: inherit; font-size: 12px; font-weight: 700; color: var(--fg);
+    background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 999px; padding: 4px 7px;
+    cursor: pointer; white-space: nowrap;
+    backdrop-filter: blur(4px);
+    transition: transform .18s, box-shadow .18s, background .3s;
+  }
+  .pin:hover { transform: translate(-50%, -50%) scale(1.12); }
+  .pin[aria-pressed="true"] {
+    background: var(--fg); color: var(--g1);
+    border-color: var(--fg);
+    transform: translate(-50%, -50%) scale(1.18);
+    box-shadow: 0 4px 18px rgba(0,0,0,.28);
+    z-index: 2;
+  }
+  .pin .em { font-size: 14px; }
+  .pin .fl {
+    flex: none; width: 15px; height: 10px; border-radius: 1.5px;
+    box-shadow: 0 0 0 .5px rgba(0,0,0,.3);
+  }
+
+  /* ── 카드 ── */
+  #cards {
+    display: grid; gap: 12px; margin-top: 20px;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
+  .card {
+    text-align: left; font: inherit; color: var(--fg); cursor: pointer;
+    background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 14px; padding: 14px 15px;
+    transition: transform .18s, background .3s, border-color .2s;
+  }
+  .card:hover { transform: translateY(-3px); }
+  .card[aria-pressed="true"] { border-color: var(--fg); }
+  .card .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card .name { font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+  .card .em { font-size: 22px; line-height: 1; }
+  .card .city { font-size: 12px; opacity: .6; margin-top: 2px; }
+  .card .bottom {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-top: 12px;
+  }
+  .card .temp { font-size: 26px; font-weight: 700; letter-spacing: -.03em; }
+  .card .time { font-size: 13px; opacity: .65; font-variant-numeric: tabular-nums; }
+
+  #empty { margin-top: 24px; text-align: center; font-size: 14px; opacity: .6; }
+  [hidden] { display: none !important; }
+
+  footer { margin-top: 28px; font-size: 12px; opacity: .55; text-align: center; }
+  footer a { color: inherit; }
+
+  /* ── 오버레이 ── */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    background: linear-gradient(160deg, var(--g1) 0%, var(--g2) 100%);
+    color: var(--fg); font-size: 15px;
+  }
+  .spinner {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 3px solid var(--edge); border-top-color: var(--fg);
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #error button {
+    font: inherit; font-size: 14px; color: var(--fg); cursor: pointer;
+    background: var(--panel); border: 1px solid var(--edge);
+    border-radius: 999px; padding: 10px 22px;
+  }
+
+  @media (max-width: 560px) {
+    h1 { width: 100%; margin-bottom: 2px; }
+    #q { flex: 1 1 100%; width: auto; }
+    #info { font-size: 17px; }
+  }
+</style>
+</head>
+<body data-theme="cloud-day">
+
+<!-- 국기 — 이모지 국기는 Windows에서 "KR" 같은 글자쌍으로 표시되므로 SVG로 직접 그린다.
+     핀 크기(15×10px)에 맞춘 단순화 도안이다. -->
+<svg id="flagdefs" width="0" height="0" aria-hidden="true">
+  <symbol id="f-kr" viewBox="0 0 30 20">
+    <rect width="30" height="20" fill="#fff"/>
+    <path d="M9 10A6 6 0 0 1 21 10A3 3 0 0 1 15 10A3 3 0 0 0 9 10Z" fill="#cd2e3a"/>
+    <path d="M9 10A6 6 0 0 0 21 10A3 3 0 0 1 15 10A3 3 0 0 0 9 10Z" fill="#0047a0"/>
+  </symbol>
+  <symbol id="f-jp" viewBox="0 0 30 20">
+    <rect width="30" height="20" fill="#fff"/>
+    <circle cx="15" cy="10" r="5.5" fill="#bc002d"/>
+  </symbol>
+  <symbol id="f-fr" viewBox="0 0 30 20">
+    <rect width="30" height="20" fill="#fff"/>
+    <rect width="10" height="20" fill="#0055a4"/>
+    <rect x="20" width="10" height="20" fill="#ef4135"/>
+  </symbol>
+  <symbol id="f-gb" viewBox="0 0 30 20">
+    <rect width="30" height="20" fill="#012169"/>
+    <path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="4"/>
+    <path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="2"/>
+    <path d="M15 0V20M0 10H30" stroke="#fff" stroke-width="6.6"/>
+    <path d="M15 0V20M0 10H30" stroke="#c8102e" stroke-width="4"/>
+  </symbol>
+  <symbol id="f-us" viewBox="0 0 30 20">
+    <rect width="30" height="20" fill="#fff"/>
+    <path fill="#b31942" d="M0 0h30v1.54H0zM0 3.08h30v1.54H0zM0 6.15h30v1.54H0zM0 9.23h30v1.54H0zM0 12.31h30v1.54H0zM0 15.38h30v1.54H0zM0 18.46h30v1.54H0z"/>
+    <rect width="12" height="10.77" fill="#0a3161"/>
+  </symbol>
+  <symbol id="f-br" viewBox="0 0 30 20">
+    <rect width="30" height="20" fill="#009c3b"/>
+    <path d="M15 2.5L27.5 10L15 17.5L2.5 10Z" fill="#ffdf00"/>
+    <circle cx="15" cy="10" r="4.2" fill="#002776"/>
+  </symbol>
+  <symbol id="f-eg" viewBox="0 0 30 20">
+    <rect width="30" height="6.67" fill="#ce1126"/>
+    <rect y="6.67" width="30" height="6.67" fill="#fff"/>
+    <rect y="13.33" width="30" height="6.67" fill="#000"/>
+    <ellipse cx="15" cy="10" rx="1.9" ry="2.4" fill="#c09300"/>
+  </symbol>
+  <symbol id="f-au" viewBox="0 0 30 20">
+    <rect width="30" height="20" fill="#012169"/>
+    <use href="#f-gb" width="15" height="10"/>
+    <g fill="#fff">
+      <circle cx="7.5" cy="15.2" r="1.7"/><circle cx="22" cy="4.6" r="1"/>
+      <circle cx="25.2" cy="9" r="1.1"/><circle cx="22.2" cy="14" r="1"/>
+      <circle cx="19" cy="10.6" r="0.7"/><circle cx="26" cy="16.2" r="0.8"/>
+    </g>
+  </symbol>
+</svg>
+
+<div class="wrap">
+  <header>
+    <h1>🌍 랜드마크 날씨</h1>
+    <input id="q" class="control" type="search" placeholder="🔍 도시·랜드마크 검색" autocomplete="off">
+    <select id="region" class="control" aria-label="대륙 필터">
+      <option value="all">🌐 전체 대륙</option>
+      <option value="asia">아시아</option>
+      <option value="europe">유럽</option>
+      <option value="america">아메리카</option>
+      <option value="africa">아프리카</option>
+      <option value="oceania">오세아니아</option>
+    </select>
+    <select id="daynight" class="control" aria-label="낮 밤 필터">
+      <option value="all">🌗 낮·밤 전체</option>
+      <option value="day">낮</option>
+      <option value="night">밤</option>
+    </select>
+  </header>
+
+  <div id="info"></div>
+  <div id="map"><svg viewBox="0 0 360 180" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+  <div id="cards"></div>
+  <p id="empty" hidden>검색 결과가 없어요</p>
+
+  <footer>Weather data by <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo.com</a></footer>
+</div>
+
+<div id="loading" class="overlay">
+  <div class="spinner"></div>
+  <p>전 세계 날씨를 불러오는 중…</p>
+</div>
+
+<div id="error" class="overlay" hidden>
+  <p>날씨를 불러오지 못했어요</p>
+  <button onclick="location.reload()">다시 시도</button>
+</div>
+
+<script>
+// nudge: 핀이 겹치는 쌍만 픽셀 단위로 밀어낸다. 지도 1024px 기준 서울↔도쿄는 36px,
+// 런던↔파리는 7px 간격뿐이라 핀(65×33px)이 그냥 두면 서로를 덮는다.
+// 핀 크기가 고정 px라 보정도 px여야 폭이 바뀌어도 일관되게 걷힌다.
+// 대신 핀이 실제 좌표에서 최대 5° 정도 벗어난다 — 겹침과 맞바꾼 값이다.
+const LANDMARKS = [
+  { name: "경복궁",       country: "대한민국", city: "서울",   region: "asia",    flag: "kr", lat: 37.5796,  lng: 126.9770, nudge: [-7, -13] },
+  { name: "도쿄타워",     country: "일본",    city: "도쿄",   region: "asia",    flag: "jp", lat: 35.6586,  lng: 139.7454, nudge: [ 7,  13] },
+  { name: "에펠탑",       country: "프랑스",  city: "파리",   region: "europe",  flag: "fr", lat: 48.8584,  lng: 2.2945,   nudge: [-5,  11] },
+  { name: "빅벤",         country: "영국",    city: "런던",   region: "europe",  flag: "gb", lat: 51.5007,  lng: -0.1246,  nudge: [-7, -15] },
+  { name: "자유의 여신상", country: "미국",    city: "뉴욕",   region: "america", flag: "us", lat: 40.6892,  lng: -74.0445 },
+  { name: "예수상",       country: "브라질",  city: "리우",   region: "america", flag: "br", lat: -22.9519, lng: -43.2105 },
+  { name: "기자 피라미드", country: "이집트",  city: "카이로", region: "africa",  flag: "eg", lat: 29.9792,  lng: 31.1342  },
+  { name: "오페라하우스",  country: "호주",    city: "시드니", region: "oceania", flag: "au", lat: -33.8568, lng: 151.2153 },
+];
+
+const place = L => `${L.country} · ${L.city}`;
+
+/* ── 대륙 윤곽 (경도, 위도) — 정거원통도법이라 핀과 같은 선형 변환을 쓴다 ── */
+const LAND = [
+  [[-168,65],[-165,60],[-158,57],[-152,58],[-147,60],[-140,60],[-135,57],[-130,52],[-125,48],[-124,42],
+   [-120,34],[-117,32],[-110,23],[-105,20],[-97,16],[-92,15],[-87,13],[-83,8],[-79,9],[-83,11],[-88,21],
+   [-90,21],[-97,26],[-93,30],[-89,29],[-82,25],[-80,27],[-76,35],[-70,42],[-66,45],[-60,47],[-56,52],
+   [-64,60],[-78,62],[-95,68],[-125,70],[-140,70],[-156,71]],
+  [[-45,60],[-52,65],[-55,70],[-60,76],[-45,83],[-30,83],[-20,76],[-25,70],[-38,65]],
+  [[-24,64],[-14,64],[-14,66],[-22,66]],
+  [[-79,9],[-75,0],[-80,-5],[-72,-17],[-71,-30],[-73,-45],[-75,-52],[-68,-55],[-65,-50],[-62,-40],
+   [-57,-35],[-48,-25],[-40,-20],[-35,-8],[-45,-1],[-50,0],[-60,5],[-70,12]],
+  [[-17,15],[-17,21],[-10,28],[-5,35],[10,37],[20,32],[33,31],[35,24],[43,12],[51,12],[42,-2],[40,-15],
+   [35,-25],[26,-34],[18,-34],[12,-18],[9,-1],[2,5],[-8,4],[-13,9]],
+  [[43,-12],[50,-15],[50,-25],[45,-25],[43,-16]],
+  [[-10,36],[-9,43],[-1,49],[2,51],[7,53],[8,57],[5,60],[11,64],[16,68],[25,71],[35,69],[45,68],[60,71],
+   [75,73],[90,76],[105,77],[115,74],[130,72],[145,70],[160,69],[170,66],[178,65],[170,60],[160,58],
+   [155,52],[142,50],[135,44],[130,42],[127,37],[122,31],[118,24],[110,20],[105,10],[100,3],[98,8],
+   [92,21],[88,22],[80,15],[77,8],[73,18],[68,24],[62,25],[57,22],[50,28],[48,30],[43,37],[35,36],
+   [28,41],[20,42],[14,42],[10,44],[3,43],[-2,43],[-6,37]],
+  [[-5,50],[-1,51],[0,53],[-1,55],[-2,57],[-4,58],[-6,57],[-5,54],[-5,51]],
+  [[-10,52],[-6,52],[-6,55],[-10,55]],
+  [[130,31],[132,34],[136,35],[139,35],[141,39],[141,45],[145,44],[142,39],[140,36],[137,37],[135,34],[131,33]],
+  [[95,5],[101,1],[106,-6],[103,-6],[97,2]],
+  [[109,2],[118,5],[119,-1],[115,-4],[110,-3]],
+  [[113,-22],[114,-26],[116,-32],[122,-34],[129,-32],[135,-35],[140,-38],[147,-38],[150,-35],[153,-28],
+   [146,-19],[142,-11],[136,-12],[130,-11],[125,-14],[120,-20]],
+  [[173,-35],[178,-38],[175,-41],[173,-41]],
+  [[167,-45],[170,-47],[174,-41],[171,-41]],
+  [[-180,-78],[-150,-76],[-120,-74],[-90,-72],[-60,-63],[-45,-70],[-20,-70],[10,-70],[40,-68],[70,-67],
+   [100,-66],[130,-66],[160,-70],[180,-78],[180,-90],[-180,-90]],
+];
+
+const group = c => c<=1 ? "clear" : c<=48 ? "cloud"
+             : (c>=71&&c<=77)||c===85||c===86 ? "snow" : "rain";
+
+const EMOJI = {
+  clear: ["🌙", "☀️"], cloud: ["☁️", "⛅"],
+  rain:  ["🌧", "🌧"],  snow:  ["🌨", "❄️"],
+};
+
+const $ = id => document.getElementById(id);
+const state = { query: "", region: "all", dayNight: "all", selected: 0 };
+let data = [];   // LANDMARKS와 같은 순서: {temp, code, isDay, offset}
+
+/* 위경도 → 퍼센트 (정거원통도법 선형 변환) */
+const toX = lng => (lng + 180) / 360 * 100;
+const toY = lat => (90 - lat) / 180 * 100;
+
+$("map").querySelector("svg").innerHTML = LAND
+  .map(poly => `<polygon points="${poly.map(([lng, lat]) => `${lng + 180},${90 - lat}`).join(" ")}"/>`)
+  .join("");
+
+function localTime(offset) {
+  const d = new Date(Date.now() + (offset + new Date().getTimezoneOffset() * 60) * 1000);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function select(i) {
+  state.selected = i;
+  const w = data[i], L = LANDMARKS[i];
+  const g = group(w.code);
+  document.body.dataset.theme = `${g}-${w.isDay ? "day" : "night"}`;
+  $("info").innerHTML =
+    `<span>📍 ${L.name}</span>` +
+    `<span class="sub">${place(L)}</span>` +
+    `<span>${EMOJI[g][w.isDay]} ${Math.round(w.temp)}°</span>` +
+    `<span class="sub">🕐 ${localTime(w.offset)} 현지 시각</span>`;
+  render();
+}
+
+function render() {
+  const q = state.query.trim();
+  const list = LANDMARKS
+    .map((L, i) => ({ ...L, i, w: data[i] }))
+    .filter(L => !q || L.name.includes(q) || L.city.includes(q) || L.country.includes(q))
+    .filter(L => state.region === "all" || L.region === state.region)
+    .filter(L => state.dayNight === "all" || (state.dayNight === "day") === !!L.w.isDay);
+
+  $("map").querySelectorAll(".pin").forEach(p => p.remove());
+  $("map").insertAdjacentHTML("beforeend", list.map(L => {
+    const g = group(L.w.code);
+    const [nx, ny] = L.nudge || [0, 0];
+    return `<button class="pin" data-i="${L.i}" aria-pressed="${L.i === state.selected}"
+      style="left:calc(${toX(L.lng)}% + ${nx}px);top:calc(${toY(L.lat)}% + ${ny}px)"
+      title="${L.name} (${place(L)}) ${Math.round(L.w.temp)}°">
+      <svg class="fl" viewBox="0 0 30 20"><use href="#f-${L.flag}"/></svg>
+      <span class="em">${EMOJI[g][L.w.isDay]}</span>
+    </button>`;
+  }).join(""));
+
+  $("cards").innerHTML = list.map(L => {
+    const g = group(L.w.code);
+    return `<button class="card" data-i="${L.i}" aria-pressed="${L.i === state.selected}">
+      <div class="row">
+        <div><div class="name">${L.name}</div><div class="city">${place(L)}</div></div>
+        <div class="em">${EMOJI[g][L.w.isDay]}</div>
+      </div>
+      <div class="bottom">
+        <span class="temp">${Math.round(L.w.temp)}°</span>
+        <span class="time">🕐 ${localTime(L.w.offset)}</span>
+      </div>
+    </button>`;
+  }).join("");
+
+  $("empty").hidden = list.length > 0;
+}
+
+$("map").addEventListener("click", e => {
+  const p = e.target.closest(".pin");
+  if (p) select(+p.dataset.i);
+});
+$("cards").addEventListener("click", e => {
+  const c = e.target.closest(".card");
+  if (c) select(+c.dataset.i);
+});
+$("q").addEventListener("input", e => { state.query = e.target.value; render(); });
+$("region").addEventListener("change", e => { state.region = e.target.value; render(); });
+$("daynight").addEventListener("change", e => { state.dayNight = e.target.value; render(); });
+
+const url = "https://api.open-meteo.com/v1/forecast"
+  + `?latitude=${LANDMARKS.map(L => L.lat).join(",")}`
+  + `&longitude=${LANDMARKS.map(L => L.lng).join(",")}`
+  + "&current=temperature_2m,weather_code,is_day&timezone=auto";
+
+fetch(url)
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(json => {
+    data = json.map(d => ({
+      temp: d.current.temperature_2m,
+      code: d.current.weather_code,
+      isDay: d.current.is_day,
+      offset: d.utc_offset_seconds,
+    }));
+    $("loading").hidden = true;
+    select(0);
+  })
+  .catch(() => {
+    $("loading").hidden = true;
+    $("error").hidden = false;
+  });
+</script>
+</body>
+</html>
